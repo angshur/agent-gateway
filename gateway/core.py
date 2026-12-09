@@ -10,7 +10,7 @@ from mcp import Client, StdioServerParameters
 
 from . import config
 from .audit import Audit
-from .identity import AuthError, IdP
+from .identity import AUDIENCE, AuthError, IdP
 from .policy import Policy
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,17 +57,20 @@ class Gateway:
     def revoke(self, grant_id: str) -> None:
         self.idp.revoke(grant_id)
 
-    def exchange(self, agent_credential: str, user: str, scopes: list[str]) -> str:
-        return self.idp.exchange(agent_credential, user, scopes)
+    def exchange(self, agent_credential: str, user: str, scopes: list[str], resource: str | None = None) -> str:
+        return self.idp.exchange(agent_credential, user, scopes, resource)
 
     # --- the decision ----------------------------------------------------
-    def authorize(self, agent_credential: str, delegated: str, tool: str, args: dict) -> dict:
-        """Pure decision, no tool call. Returns who, what, decision, stage, reason, policies."""
+    def authorize(self, agent_credential: str | None, delegated: str, tool: str, args: dict, audience: str = AUDIENCE) -> dict:
+        """Pure decision, no tool call. Returns who, what, decision, stage, reason, policies.
+
+        agent_credential=None is bearer mode (the MCP front door): the agent comes from the token.
+        """
         d = {"agent": None, "user": None, "scopes": set(), "tool": tool, "args": args, "policies": []}
         try:
-            d["agent"] = self.idp.verify_agent(agent_credential)
-            claims = self.idp.verify_delegated(delegated, d["agent"])
-            d["user"], d["scopes"] = claims["user"], claims["scopes"]
+            presenting = self.idp.verify_agent(agent_credential) if agent_credential is not None else None
+            claims = self.idp.verify_delegated(delegated, presenting, audience)
+            d["agent"], d["user"], d["scopes"] = claims["agent"], claims["user"], claims["scopes"]
         except AuthError as e:
             return {**d, "decision": "deny", "stage": e.stage, "reason": e.reason}
         if tool not in config.TOOLS:
@@ -78,9 +81,9 @@ class Gateway:
         ok, pols, why = self.policy.check(d["agent"], d["user"], d["scopes"], tool, args)
         return {**d, "decision": "allow" if ok else "deny", "stage": "policy", "reason": why, "policies": pols}
 
-    async def call_tool(self, agent_credential: str, delegated: str, tool: str, args: dict, run_id: str | None = None) -> dict:
+    async def call_tool(self, agent_credential: str | None, delegated: str, tool: str, args: dict, run_id: str | None = None, audience: str = AUDIENCE) -> dict:
         t0 = time.perf_counter()
-        d = self.authorize(agent_credential, delegated, tool, args)
+        d = self.authorize(agent_credential, delegated, tool, args, audience)
         result = None
         if d["decision"] == "allow":
             server, name = tool.split(".", 1)

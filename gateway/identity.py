@@ -65,7 +65,14 @@ class IdP:
 
     # --- user consent ---------------------------------------------------
     def grant(self, user: str, agent: str, scopes: list[str], ttl: int = 24 * 3600) -> str:
-        """The user allows this agent to act for them, within these scopes."""
+        """The user allows this agent to act for them, within these scopes.
+
+        A new grant replaces any live grant for the same user and agent: consent is the user's latest
+        decision, and tokens minted under the old grant stop working on their next call.
+        """
+        for old in self.grants.values():
+            if old.user == user and old.agent == agent and not old.revoked:
+                old.revoked = True
         g = Grant(id=uuid.uuid4().hex[:12], user=user, agent=agent, scopes=frozenset(scopes), expires_at=self.clock() + ttl)
         self.grants[g.id] = g
         return g.id
@@ -84,11 +91,12 @@ class IdP:
         return g
 
     # --- token exchange (RFC 8693 shape) --------------------------------
-    def exchange(self, agent_credential: str, user: str, requested_scopes: list[str]) -> str:
+    def exchange(self, agent_credential: str, user: str, requested_scopes: list[str], resource: str | None = None) -> str:
         """Agent trades its own credential for a short-lived token to act for `user`.
 
         sub = the user, act.sub = the agent, scope = granted ∩ requested. Asking for more than the
-        user granted silently narrows; asking for nothing the user granted fails.
+        user granted silently narrows; asking for nothing the user granted fails. `resource` (RFC 8707)
+        becomes the token's audience, so a token minted for one MCP server is refused by any other.
         """
         agent = self.verify_agent(agent_credential)
         g = next((g for g in self.grants.values() if g.user == user and g.agent == agent and not g.revoked and g.expires_at >= self.clock()), None)
@@ -99,22 +107,34 @@ class IdP:
             raise AuthError("token", "none of the requested scopes were granted")
         now = self.clock()
         return jwt.encode(
-            {"iss": ISSUER, "aud": AUDIENCE, "sub": f"user:{user}", "act": {"sub": f"agent:{agent}"},
+            {"iss": ISSUER, "aud": resource or AUDIENCE, "sub": f"user:{user}", "act": {"sub": f"agent:{agent}"},
              "scope": " ".join(scopes), "grant_id": g.id, "typ": "delegated", "iat": now, "exp": now + DELEGATED_TTL,
              "jti": uuid.uuid4().hex},
             self.secret, algorithm="HS256")
 
-    def verify_delegated(self, token: str, presenting_agent: str) -> dict:
-        """Check the delegated token, that the presenting agent is the one it was issued to, and that the grant is live."""
+    def verify_delegated(self, token: str, presenting_agent: str | None, audience: str = AUDIENCE) -> dict:
+        """Check the delegated token, its audience, that the grant is live, and (when the agent presents
+        its own credential) that the token was issued to that agent.
+
+        presenting_agent=None is bearer mode, used by the MCP front door: the agent is read from the
+        token's act claim. A stolen bearer token then works for whoever holds it until it expires or the
+        grant is revoked; sender-constraining (DPoP, RFC 9449, or mTLS) closes that gap.
+        """
         try:
-            c = jwt.decode(token, self.secret, algorithms=["HS256"], audience=AUDIENCE, options={"require": ["exp", "sub", "act"], "verify_exp": False})
+            c = jwt.decode(token, self.secret, algorithms=["HS256"], audience=audience, options={"require": ["exp", "sub", "act"], "verify_exp": False})
+        except jwt.InvalidAudienceError:
+            raise AuthError("token", "token was issued for a different resource (audience mismatch)")
         except jwt.InvalidTokenError:
             raise AuthError("token", "delegated token invalid or forged")
         if c["exp"] < self.clock():
             raise AuthError("token", "delegated token expired")
         if c.get("typ") != "delegated":
             raise AuthError("token", "not a delegated token")
-        if c["act"].get("sub") != f"agent:{presenting_agent}":
+        actor = str(c["act"].get("sub", "")).split(":", 1)[-1]
+        if presenting_agent is not None and actor != presenting_agent:
             raise AuthError("token", "token was issued to a different agent")
+        if actor not in self.agents:
+            raise AuthError("token", "acting agent not registered")
         self._active_grant(c["grant_id"])  # revocation takes effect on the next call
-        return {"user": c["sub"].split(":", 1)[1], "agent": presenting_agent, "scopes": set(c["scope"].split()), "grant_id": c["grant_id"]}
+        return {"user": c["sub"].split(":", 1)[1], "agent": actor, "scopes": set(c["scope"].split()), "grant_id": c["grant_id"],
+                "exp": int(c["exp"]), "sender_constrained": presenting_agent is not None}

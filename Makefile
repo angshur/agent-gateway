@@ -1,4 +1,4 @@
-.PHONY: setup test eval demo serve demo-live demo-llm
+.PHONY: setup test eval demo serve demo-live demo-llm demo-mcp token
 PY=.venv/bin/python
 
 setup:
@@ -21,3 +21,9 @@ demo-live:
 
 demo-llm:
 	$(PY) -m agents.claude_agent
+
+demo-mcp:
+	$(PY) -m agents.mcp_client_demo
+
+token:
+	@$(PY) -m agents.mint_token $(ARGS)

@@ -20,3 +20,9 @@ Tool servers run as stdio subprocesses (`ISOLATION=process`, the default for ser
 
 ## 2026-12-09 · HS256 with a local secret
 Good enough for a prototype. Production: asymmetric signing (EdDSA/ES256), keys from a KMS, agent credentials from workload identity (SPIFFE SVIDs or cloud workload identity) instead of a registration call.
+
+## A new grant replaces the old one (Dec 9)
+When a user grants the same agent twice, the newer grant revokes the older, and tokens minted under it fail on their next call. Found by the MCP tests: token exchange was silently picking the oldest live grant, so a user who widened (or narrowed) an agent's access got the old scopes. Replacing is the least surprising rule: consent is the user's latest decision.
+
+## The MCP front door (Dec 9)
+The gateway is also an MCP server at `/mcp`, following the MCP authorization spec (2026-07-28 revision): OAuth 2.1 resource server, Protected Resource Metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, 401 with `WWW-Authenticate: Bearer resource_metadata=...`, and tokens bound to the endpoint as audience (RFC 8707). Additions beyond the spec: the token carries the acting agent (`act`, RFC 8693) so policy and audit know agent and user; `tools/list` shows only granted tools; refusals at the door are audited. Gap: over MCP the token is a bearer token (the agent's own credential isn't presented), so a stolen token works until expiry or revocation. Fix: sender-constrained tokens (DPoP, RFC 9449, or mTLS).

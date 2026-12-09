@@ -12,11 +12,15 @@ from fastapi import FastAPI, Form, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from . import config, mcp_front
 from .core import Gateway
 from .identity import AuthError
 
 WEB = Path(__file__).resolve().parent.parent / "web"
+BASE = os.getenv("PUBLIC_URL", "http://127.0.0.1:8100").rstrip("/")
 gw: Gateway | None = None
+mcp_server = mcp_front.build(lambda: gw, BASE)
+mcp_app = mcp_server.streamable_http_app()
 
 
 @asynccontextmanager
@@ -25,7 +29,8 @@ async def lifespan(app: FastAPI):
     Path("data").mkdir(exist_ok=True)
     gw = Gateway(isolation=os.getenv("ISOLATION", "process"), db_path=os.getenv("AUDIT_DB", "data/audit.db"), secret=os.getenv("GATEWAY_SECRET"))
     await gw.start()
-    yield
+    async with mcp_server.session_manager.run():
+        yield
     await gw.stop()
 
 
@@ -67,13 +72,23 @@ def revoke(grant_id: str):
     return {"revoked": grant_id}
 
 
+@app.get("/.well-known/oauth-authorization-server")
+def as_metadata():
+    """RFC 8414 metadata for the mock authorization server. The MCP endpoint's resource metadata points here."""
+    return {"issuer": BASE, "token_endpoint": f"{BASE}/oauth/token",
+            "grant_types_supported": ["urn:ietf:params:oauth:grant-type:token-exchange"],
+            "token_endpoint_auth_methods_supported": ["none"],
+            "scopes_supported": sorted({s for _, s, _ in config.TOOLS.values()})}
+
+
 @app.post("/oauth/token")
-def token_exchange(grant_type: str = Form(...), actor_token: str = Form(...), subject: str = Form(...), scope: str = Form("")):
-    """RFC 8693 shape: the agent's credential is the actor token; `subject` names the user it will act for."""
+def token_exchange(grant_type: str = Form(...), actor_token: str = Form(...), subject: str = Form(...), scope: str = Form(""), resource: str | None = Form(None)):
+    """RFC 8693 shape: the agent's credential is the actor token; `subject` names the user it will act for;
+    `resource` (RFC 8707) names the MCP server the token is for and becomes its audience."""
     if grant_type != "urn:ietf:params:oauth:grant-type:token-exchange":
         raise HTTPException(400, "unsupported_grant_type")
     try:
-        tok = gw.exchange(actor_token, subject, scope.split())
+        tok = gw.exchange(actor_token, subject, scope.split(), resource)
     except AuthError as e:
         raise HTTPException(403, e.reason)
     return {"access_token": tok, "issued_token_type": "urn:ietf:params:oauth:token-type:jwt", "token_type": "Bearer", "expires_in": 900}
@@ -109,3 +124,8 @@ def replay(entry_id: int):
 @app.get("/")
 def ui():
     return FileResponse(WEB / "audit.html")
+
+
+# The MCP endpoint (/mcp) and its protected-resource metadata (/.well-known/oauth-protected-resource/mcp).
+# Mounted last so the routes above take precedence.
+app.mount("/", mcp_app)
