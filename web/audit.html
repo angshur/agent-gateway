@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent-gateway · audit</title>
+<style>
+:root{--bg:#F6F7F9;--card:#fff;--ink:#111827;--ink2:#4B5563;--ink3:#9CA3AF;--line:#E5E7EB;--allow:#15803D;--allowbg:#DCFCE7;--deny:#B91C1C;--denybg:#FEE2E2;--err:#B45309;--errbg:#FEF3C7;--accent:#1D4ED8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,-apple-system,"Segoe UI",sans-serif}
+header{background:#0B1220;color:#fff;padding:18px 28px;display:flex;align-items:baseline;gap:16px}
+header h1{margin:0;font-size:18px}header span{color:#94A3B8;font:12px ui-monospace,Menlo,monospace}
+main{max-width:1180px;margin:0 auto;padding:22px 28px}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}.k b{display:block;font-size:26px}.k small{color:var(--ink2)}
+.k.a b{color:var(--allow)}.k.d b{color:var(--deny)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 12px}
+select,input{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}input{flex:1;min-width:200px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th{font:600 11px ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);background:#FAFAFB}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover td{background:#F9FAFB}
+.pill{font:600 11px ui-monospace,Menlo,monospace;padding:3px 8px;border-radius:99px;text-transform:uppercase}
+.allow{background:var(--allowbg);color:var(--allow)}.deny{background:var(--denybg);color:var(--deny)}.error{background:var(--errbg);color:var(--err)}
+code{font:12px ui-monospace,Menlo,monospace;color:var(--ink2)}
+.detail td{background:#FBFBFC}.grid{display:grid;grid-template-columns:140px 1fr;gap:6px 14px}.grid div:nth-child(odd){color:var(--ink3);font:12px ui-monospace,Menlo,monospace}
+pre{margin:0;white-space:pre-wrap;font:12px ui-monospace,Menlo,monospace}
+button{font:600 13px inherit;padding:7px 12px;border-radius:8px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer}
+.rep{margin-top:10px;padding:10px 12px;border-radius:8px;background:#EFF6FF;font-size:13px}
+.empty{padding:30px;text-align:center;color:var(--ink3)}
+</style></head><body>
+<header><h1>agent-gateway · audit</h1><span id="ph"></span></header>
+<main>
+<div class="kpis"><div class="k"><b id="kt">0</b><small>calls</small></div><div class="k a"><b id="ka">0</b><small>allowed</small></div><div class="k d"><b id="kd">0</b><small>denied</small></div><div class="k"><b id="ks">–</b><small>top deny stage</small></div><div class="k"><b id="kl">–</b><small>median latency (ms)</small></div></div>
+<div class="filters">
+<select id="fa"><option value="">All agents</option></select><select id="fu"><option value="">All users</option></select>
+<select id="fd"><option value="">Any decision</option><option>allow</option><option>deny</option><option>error</option></select>
+<select id="fs"><option value="">Any stage</option><option>identity</option><option>token</option><option>scope</option><option>policy</option><option>tool</option></select>
+<input id="fq" placeholder="Search tool, reason, arguments…"><button id="rf">Refresh</button></div>
+<table><thead><tr><th>#</th><th>Time</th><th>Agent → user</th><th>Tool</th><th>Decision</th><th>Stage · reason</th></tr></thead><tbody id="tb"></tbody></table>
+</main>
+<script>
+let all=[],open=null;
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+async function load(){const r=await fetch("/audit?limit=1000");const j=await r.json();all=j.entries;$("ph").textContent="policy "+j.policy_hash;
+ for(const [id,k] of [["fa","agent"],["fu","user"]]){const cur=$(id).value,vals=[...new Set(all.map(e=>e[k]).filter(Boolean))].sort();$(id).innerHTML=`<option value="">All ${k}s</option>`+vals.map(v=>`<option ${v===cur?"selected":""}>${esc(v)}</option>`).join("")}
+ render()}
+function render(){const q=$("fq").value.toLowerCase();
+ const rows=all.filter(e=>(!$("fa").value||e.agent===$("fa").value)&&(!$("fu").value||e.user===$("fu").value)&&(!$("fd").value||e.decision===$("fd").value)&&(!$("fs").value||e.stage===$("fs").value)&&(!q||(e.tool+e.reason+e.args_json).toLowerCase().includes(q)));
+ $("kt").textContent=rows.length;$("ka").textContent=rows.filter(e=>e.decision==="allow").length;$("kd").textContent=rows.filter(e=>e.decision==="deny").length;
+ const st={};rows.filter(e=>e.decision==="deny").forEach(e=>st[e.stage]=(st[e.stage]||0)+1);$("ks").textContent=Object.entries(st).sort((a,b)=>b[1]-a[1])[0]?.[0]||"–";
+ const l=rows.map(e=>e.latency_ms).sort((a,b)=>a-b);$("kl").textContent=l.length?l[Math.floor(l.length/2)].toFixed(1):"–";
+ $("tb").innerHTML=rows.length?rows.map(e=>`<tr class="row" data-id="${e.id}"><td>${e.id}</td><td><code>${new Date(e.ts*1000).toLocaleTimeString()}</code></td><td>${esc(e.agent||"unverified")} → ${esc(e.user||"unverified")}</td><td><code>${esc(e.tool)}</code></td><td><span class="pill ${e.decision}">${e.decision}</span></td><td><b>${esc(e.stage)}</b> · ${esc(e.reason)}</td></tr>`+(open===e.id?detail(e):"")).join(""):`<tr><td colspan="6" class="empty">No calls yet. Run <code>make demo</code> against this server.</td></tr>`;
+ document.querySelectorAll("tr.row").forEach(tr=>tr.onclick=()=>{open=open===+tr.dataset.id?null:+tr.dataset.id;render()})}
+function detail(e){return `<tr class="detail"><td></td><td colspan="5"><div class="grid"><div>arguments</div><pre>${esc(e.args_json)}</pre><div>args hash</div><code>${e.args_hash}</code><div>scopes</div><code>${esc(e.scopes||"–")}</code><div>policies</div><code>${esc(e.policies||"–")}</code><div>latency</div><code>${e.latency_ms} ms</code><div>policy version</div><code>${e.policy_hash}</code><div>run</div><code>${esc(e.run_id||"–")}</code><div>result</div><pre>${esc(e.result_preview||"–")}</pre></div><div style="margin-top:10px"><button onclick="event.stopPropagation();rep(${e.id})">Replay against current policy</button><div id="rep${e.id}"></div></div></td></tr>`}
+async function rep(id){const r=await (await fetch(`/audit/${id}/replay`)).json();$("rep"+id).innerHTML=`<div class="rep">${r.replayable?`Was <b>${r.was}</b>, now <b>${r.now}</b>${r.changed?" · <b>decision would change</b>":" · unchanged"} · ${esc(r.reason)}`:esc(r.why)}</div>`}
+["fa","fu","fd","fs"].forEach(i=>$(i).onchange=render);$("fq").oninput=render;$("rf").onclick=load;load();setInterval(load,5000);
+</script></body></html>

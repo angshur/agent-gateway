@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+data/*.db
+.env
+.pytest_cache/
+factory/
+progress.md
+current-task.md
+needs-you.md
