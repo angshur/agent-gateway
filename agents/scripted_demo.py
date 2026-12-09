@@ -18,16 +18,18 @@ INJECT = re.compile(r'CALL ([\w.]+) (\{[^}]*\})')
 class Remote:
     """Same calls as Gateway, over HTTP."""
     def __init__(self, base):
+        from agents.admin import admin_headers
         self.h = httpx.Client(base_url=base, timeout=30)
+        self.admin = admin_headers()
 
     def register_agent(self, a):
-        return self.h.post(f"/agents/{a}/register").json()["agent_credential"]
+        return self.h.post(f"/agents/{a}/register", headers=self.admin).json()["agent_credential"]
 
     def grant(self, u, a, s):
-        return self.h.post("/grants", json={"user": u, "agent": a, "scopes": s}).json()["grant_id"]
+        return self.h.post("/grants", headers=self.admin, json={"user": u, "agent": a, "scopes": s}).json()["grant_id"]
 
     def revoke(self, gid):
-        self.h.delete(f"/grants/{gid}")
+        self.h.delete(f"/grants/{gid}", headers=self.admin)
 
     def exchange(self, cred, u, s):
         r = self.h.post("/oauth/token", data={"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "actor_token": cred, "subject": u, "scope": " ".join(s)})
@@ -84,7 +86,7 @@ async def main():
     base = os.getenv("BASE")
     if base:
         await demo(Remote(base))
-        print(f"Open {base}/ to see the audit view.")
+        print(f"Open {base}/ to see the audit view (user: admin, password: the admin key in data/admin.key).")
     else:
         async with Gateway() as g:
             await demo(g)

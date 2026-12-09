@@ -26,3 +26,10 @@ When a user grants the same agent twice, the newer grant revokes the older, and 
 
 ## The MCP front door (Dec 9)
 The gateway is also an MCP server at `/mcp`, following the MCP authorization spec (2026-07-28 revision): OAuth 2.1 resource server, Protected Resource Metadata (RFC 9728) at `/.well-known/oauth-protected-resource/mcp`, 401 with `WWW-Authenticate: Bearer resource_metadata=...`, and tokens bound to the endpoint as audience (RFC 8707). Additions beyond the spec: the token carries the acting agent (`act`, RFC 8693) so policy and audit know agent and user; `tools/list` shows only granted tools; refusals at the door are audited. Gap: over MCP the token is a bearer token (the agent's own credential isn't presented), so a stolen token works until expiry or revocation. Fix: sender-constrained tokens (DPoP, RFC 9449, or mTLS).
+
+## Real sign-in for MCP hosts (Dec 9)
+The gateway runs its own OAuth 2.1 authorization server: authorization code + PKCE (S256 only), RFC 9207 `iss`, RFC 8707 audience, dynamic registration (public clients) plus admin pre-registration, rotating refresh tokens with reuse detection, and an account page to revoke. Admin endpoints need a key.
+- **Every OAuth client is an agent.** Self-registered apps become new agents in `unvetted-agents`, which Cedar rule U1 limits to reading code. Consent can't override policy; an admin vets an app to bind it to a known agent, and vetting revokes the app's old grants so users consent again under the new identity.
+- **Mock directory with one demo password.** The point is the flow, not password storage; production federates to an OIDC IdP.
+- **In-memory clients and tokens.** Simpler and honest for a prototype; a restart signs everyone out. The audit log stays on disk.
+- **Not yet:** DPoP, client ID metadata documents (needs outbound fetches with SSRF guards).

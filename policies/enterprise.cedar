@@ -53,3 +53,10 @@ when {
   context.scopes.contains("ads:write") &&
   context.args has daily_budget && context.args.daily_budget <= 2000
 };
+
+// U1 · An app that registered itself (OAuth dynamic registration) and that no admin has vetted
+// may only read code, even if the user ticked more boxes. Least privilege until someone vouches for it.
+@id("U1-unvetted-read-only")
+permit (principal in Group::"unvetted-agents", action == Action::"call", resource in ToolSet::"code-read")
+when { context.scopes.contains("code:read") };
+

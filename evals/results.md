@@ -1,6 +1,6 @@
 # Eval results
 
-Seed 20261209 · policy hash `7198ed177e8c` · 44 cases, 48 decisions checked · **48/48 as expected (100%)**
+Seed 20261209 · policy hash `4ce22fd64a95` · 44 cases, 48 decisions checked · **48/48 as expected (100%)**
 
 | Category | Decisions | As expected |
 |---|---|---|

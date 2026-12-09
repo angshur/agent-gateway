@@ -8,6 +8,11 @@ USERS = {
     "erin": {"role": "marketing", "cost_center": "CC-400"},
 }
 
+# Mock sign-in for the demo directory. Production: your IdP (OIDC) signs users in; the gateway never sees passwords.
+import os  # noqa: E402
+
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "demo")
+
 # agent id -> Cedar groups it belongs to
 AGENTS = {
     "finance-assistant": ["finance-agents"],

@@ -105,10 +105,14 @@ class IdP:
         scopes = sorted(set(requested_scopes) & g.scopes)
         if not scopes:
             raise AuthError("token", "none of the requested scopes were granted")
+        return self.mint(user, agent, scopes, g.id, resource)
+
+    def mint(self, user: str, agent: str, scopes: list[str], grant_id: str, resource: str | None = None) -> str:
+        """Sign a delegated access token. Every path to a token (exchange, authorization code, refresh) ends here."""
         now = self.clock()
         return jwt.encode(
             {"iss": ISSUER, "aud": resource or AUDIENCE, "sub": f"user:{user}", "act": {"sub": f"agent:{agent}"},
-             "scope": " ".join(scopes), "grant_id": g.id, "typ": "delegated", "iat": now, "exp": now + DELEGATED_TTL,
+             "scope": " ".join(sorted(scopes)), "grant_id": grant_id, "typ": "delegated", "iat": now, "exp": now + DELEGATED_TTL,
              "jti": uuid.uuid4().hex},
             self.secret, algorithm="HS256")
 

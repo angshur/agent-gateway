@@ -15,6 +15,8 @@ import httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
+from agents.admin import admin_headers
+
 BASE = os.getenv("BASE", "http://127.0.0.1:8100")
 G, R, Y, D, B, X = "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[1m", "\033[0m"
 
@@ -58,13 +60,14 @@ async def call(tok, resource, tool, args, label=""):
 
 async def main():
     h = httpx.Client(base_url=BASE, timeout=30)
+    A = admin_headers()
     mcp_url = f"{BASE}/mcp"
     print(f"\n{B}1 · Discovery, as the MCP authorization spec describes it{X}")
     resource, token_endpoint = discover(h, mcp_url)
 
     print(f"\n{B}2 · The agent gets a token for this endpoint, acting for a user{X}")
-    cred = h.post("/agents/approvals-agent/register").json()["agent_credential"]
-    gid = h.post("/grants", json={"user": "dan", "agent": "approvals-agent", "scopes": ["finance:read", "finance:write"]}).json()["grant_id"]
+    cred = h.post("/agents/approvals-agent/register", headers=A).json()["agent_credential"]
+    gid = h.post("/grants", headers=A, json={"user": "dan", "agent": "approvals-agent", "scopes": ["finance:read", "finance:write"]}).json()["grant_id"]
     tok = token(h, token_endpoint, cred, "dan", ["finance:read", "finance:write"], resource)
     print(f"  approvals-agent acting for dan · scopes finance:read finance:write · audience {resource}")
     print(f"  tools listed over MCP (only what dan granted): {', '.join(await call(tok, resource, None, None))}")
@@ -78,7 +81,7 @@ async def main():
     print(f"\n{B}4 · Token checks at the door{X}")
     other = token(h, token_endpoint, cred, "dan", ["finance:read"], "https://some-other-mcp-server.example/mcp")
     await call(other, resource, "finance_list_invoices", {"cost_center": "CC-100"}, "token minted for a different MCP server")
-    h.delete(f"/grants/{gid}")
+    h.delete(f"/grants/{gid}", headers=A)
     await call(tok, resource, "finance_list_invoices", {"cost_center": "CC-100"}, "dan revoked the grant; same token")
     print(f"\n{D}Audit view: {BASE}/{X}\n")
 

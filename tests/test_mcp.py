@@ -2,26 +2,19 @@
 import httpx
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
 
 from gateway import app as appmod
 from gateway.identity import AuthError
+from tests.conftest import ADMIN
 
 EXCH = "urn:ietf:params:oauth:grant-type:token-exchange"
 
 
-@pytest.fixture(scope="module")
-def client(tmp_path_factory):
-    import os
-    os.environ["ISOLATION"] = "inproc"
-    os.environ["AUDIT_DB"] = str(tmp_path_factory.mktemp("a") / "audit.db")
-    with TestClient(appmod.app, base_url="http://127.0.0.1:8100") as c:
-        yield c
 
 
 def tok(c, agent, user, scopes, resource):
-    cred = c.post(f"/agents/{agent}/register").json()["agent_credential"]
-    gid = c.post("/grants", json={"user": user, "agent": agent, "scopes": scopes}).json()["grant_id"]
+    cred = c.post(f"/agents/{agent}/register", headers=ADMIN).json()["agent_credential"]
+    gid = c.post("/grants", headers=ADMIN, json={"user": user, "agent": agent, "scopes": scopes}).json()["grant_id"]
     t = c.post("/oauth/token", data={"grant_type": EXCH, "actor_token": cred, "subject": user, "scope": " ".join(scopes), "resource": resource}).json()["access_token"]
     return t, gid
 
@@ -39,7 +32,7 @@ def test_discovery(client):
 def test_audience_binding(client):
     gw = appmod.gw
     good, _ = tok(client, "approvals-agent", "dan", ["finance:read"], "http://127.0.0.1:8100/mcp")
-    cred = client.post("/agents/approvals-agent/register").json()["agent_credential"]
+    cred = client.post("/agents/approvals-agent/register", headers=ADMIN).json()["agent_credential"]
     bad = client.post("/oauth/token", data={"grant_type": EXCH, "actor_token": cred, "subject": "dan", "scope": "finance:read",
                                             "resource": "https://elsewhere.example/mcp"}).json()["access_token"]  # same grant, other audience
     assert gw.idp.verify_delegated(good, None, audience="http://127.0.0.1:8100/mcp")["agent"] == "approvals-agent"

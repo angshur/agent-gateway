@@ -7,9 +7,11 @@ import sys
 
 import httpx
 
+from agents.admin import admin_headers
+
 BASE = os.getenv("BASE", "http://127.0.0.1:8100")
 agent, user, *scopes = sys.argv[1:] or ["approvals-agent", "dan", "finance:read", "finance:write"]
-h = httpx.Client(base_url=BASE)
+h = httpx.Client(base_url=BASE, headers=admin_headers())
 resource = h.get("/.well-known/oauth-protected-resource/mcp").json()["resource"]
 cred = h.post(f"/agents/{agent}/register").json()["agent_credential"]
 h.post("/grants", json={"user": user, "agent": agent, "scopes": scopes}).raise_for_status()

@@ -27,6 +27,11 @@ class Policy:
             ents.append({"uid": {"type": "Tool", "id": tool}, "attrs": {}, "parents": [{"type": "ToolSet", "id": s} for s in sets]})
         return ents
 
+    def add_agent(self, agent: str, groups: list[str]) -> None:
+        """Agents that appear at runtime (apps that register themselves over OAuth)."""
+        self.entities = [e for e in self.entities if e["uid"] != {"type": "Agent", "id": agent}]
+        self.entities.append({"uid": {"type": "Agent", "id": agent}, "attrs": {}, "parents": [{"type": "Group", "id": g} for g in groups]})
+
     def _name(self, pid: str) -> str:
         m = re.fullmatch(r"policy(\d+)", pid)
         return self.ids[int(m.group(1))] if m and int(m.group(1)) < len(self.ids) else pid
